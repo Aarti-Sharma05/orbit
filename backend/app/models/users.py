@@ -1,7 +1,6 @@
 from sqlalchemy import Integer,String,Column,DateTime,Boolean,func
 from sqlalchemy.orm import relationship
 from datetime import datetime
-from app.models.organization import User_Organization
 from app.db.base import Base
 
 class User(Base):
@@ -25,4 +24,8 @@ class User(Base):
     owned_organizations = relationship(
         "Organization",
         back_populates="owner"
+    )
+    projects = relationship(
+        "Project",
+        back_populates="user"
     )
