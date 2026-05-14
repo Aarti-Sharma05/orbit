@@ -1,6 +1,6 @@
 from fastapi import APIRouter,Depends,status,HTTPException
 from app.core.dependency import get_db,get_user
-from app.services.organization_service import create_organization,organization_list,get_organization_by_id,invite_user_organization,get_user_organization_invite,get_organization_user_by_id
+from app.services.organization_service import *
 from app.services.organization_service import link_user_organization
 from sqlalchemy.orm import Session
 from app.models.users import User
@@ -9,8 +9,9 @@ from app.tasks.email import send_email
 from app.services.user_service import get_user_by_email
 from datetime import datetime,timedelta
 from app.utils.email_templates import send_invite_template
-from app.schema.organization import OrganizationCreate,InviteUser,JoinLink
+from app.schemas.organization import OrganizationCreate,InviteUser,JoinLink,OrganizationFilter,OrganizationUpdate,OrganizationProjectsFilter
 from app.core.pagination import pagination_params
+from app.services.project_service import list_of_projects
 
 router = APIRouter(prefix="/organization",tags=["Organizatons"])
 
@@ -28,8 +29,8 @@ async def generate_organization(request: OrganizationCreate,db : Session =  Depe
     }
     
 @router.get("")
-async def list_organization(db : Session = Depends(get_db),current_user: User = Depends(get_user),pagination= Depends(pagination_params)):
-    response = await organization_list(db,current_user,pagination = pagination)
+async def list_organization(db : Session = Depends(get_db),current_user: User = Depends(get_user),pagination= Depends(pagination_params),filter : OrganizationFilter = Depends()):
+    response = await organization_list(db,current_user,pagination = pagination,filter = filter)
     return {
         "message" : "List of organization",
         "data" : response["items"],
@@ -49,20 +50,15 @@ async def get_organization(organization_id : int,db: Session = Depends(get_db),c
 async def get_organizations_user(organization_id : int,pagination = Depends(pagination_params), db: Session = Depends(get_db), current_user : User = Depends(get_user)):
     organization_users = await get_organization_user_by_id(db,organization_id,current_user,pagination)
     return {
-        "message": "Organization users",
-        "data": [
-            {
-                "id": user.id,
-                "username": user.username,
-                "email": user.email,
-            }
-            for user in organization_users
-        ],
+         {
+        "message" : "List of Users",
+        "data" : organization_users["items"],
+        "meta" : organization_users["meta"]
+      }
     }
 
-
 @router.patch("/{organization_id}")
-async def update_organization(request,organization_id : int ,db : Session = Depends(get_db),current_user: User = Depends(get_user)):
+async def update_organization(request: OrganizationUpdate,organization_id : int ,db : Session = Depends(get_db),current_user: User = Depends(get_user)):
     organization = await get_organization_by_id(db,organization_id,current_user.id)
     if not organization:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Organization not found")
@@ -70,10 +66,12 @@ async def update_organization(request,organization_id : int ,db : Session = Depe
     if organization.owner_id!=current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="Access Restricted")
     
-    response = await update_organization(request,db,organization)
+    response = await update_organizations(request,db,organization)
 
-    return response
-
+    return {
+        "message" : "Organization updated successfully",
+        "data" : response
+    }
 
 @router.delete("/{organization_id}")
 async def delete(
@@ -125,7 +123,7 @@ async def invite_user(request: InviteUser,db: Session = Depends(get_db),current_
         "expires_at" : datetime.now() + timedelta(days=3)
     }
     response = await invite_user_organization(db,data)
-    message = send_invite_template(org_name=organization.name,token= token,invite_link="test",inviter_name=current_user.username)
+    message = await send_invite_template(org_name=organization.name,token= token,invite_link="test",inviter_name=current_user.username)
     send_email.delay(to = user.email,subject= f"Invite Link to join {organization.name}",message = message)
     return {
         "message" : "Invite Link sent successfully",
@@ -152,3 +150,42 @@ async def join_organization(request: JoinLink, db: Session= Depends(get_db)):
             "joined_at" : response.created_at
         }
     }
+
+@router.get("/{organization_id}/projects")
+async def get_projects(
+    organization_id : int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_user),
+    pagination = Depends(pagination_params),
+    filter : OrganizationProjectsFilter = Depends()
+):
+    '''Get projects of organization'''
+    organization = await get_organization_by_id(db,organization_id,current_user.id)
+    if not organization:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Organization not found")
+    
+    response = await list_of_projects(db,organization_id,current_user,pagination = pagination,filter = filter)
+    return {
+        "message" : "List of Projects",
+        "data" : response["items"],
+        "meta" : response["meta"]
+    } 
+
+@router.get("/{organization_id}/joined-users")
+async def list_of_users_joined(
+    organization_id : int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_user),
+    pagination = Depends(pagination_params),
+    ):
+    '''Get list of joined users of organization'''
+    organization = await get_organization_by_id(db,organization_id,current_user.id)
+    if not organization:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Organization not found")
+    
+    response = await list_of_user_joined(db,organization_id,current_user,pagination = pagination)
+    return {
+        "message" : "List of Joined users",
+        "data" : response["items"],
+        "meta" : response["meta"]
+    } 
