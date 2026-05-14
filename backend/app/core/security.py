@@ -18,31 +18,23 @@ def verify_password(plain_text,password_hash) -> bool:
     hashed = hashlib.sha256(plain_text.encode()).hexdigest()
     return pwd_context.verify(hashed,password_hash)
 
-def create_access_token(data) -> str:
+def create_jwt_token(data) -> str:
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE)
-    to_encode.update({"exp": expire,"type": "access"})
-    access_token = jwt.encode(
+    jwt_token = jwt.encode(
         to_encode,
         settings.SECRET_KEY,
         algorithm="HS256"
     )
-    return access_token
-
-def create_refresh_token(data,expiry_time) -> str:
-    to_encode = data.copy()
-    expire = expiry_time
-    to_encode.update({"exp": expire,"type": "refresh","jti":str(uuid.uuid4())})
-    return jwt.encode(
-        to_encode,
-        settings.SECRET_KEY
-    )
+    return jwt_token
 
 def decode_access_token(token:str):
     try:
-        payload = jwt.decode(token,settings.SECRET_KEY)
+        print("Wre in decode access token code ")
+        payload = jwt.decode(token,settings.SECRET_KEY,algorithms=["HS256"])
+        print(f'heres the payload {payload}')
         return payload
-    except JWTError:
+    except JWTError as e:
+        print(f"Jwt error as {e}")
         return None
 
 def hash_token(token: str) -> str:

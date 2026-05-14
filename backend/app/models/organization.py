@@ -36,6 +36,7 @@ class Organization(Base):
         back_populates="organizations"
     )
     owner = relationship("User", back_populates="owned_organizations")
+    projects = relationship("Project",back_populates="organization",cascade="all, delete-orphan")
 
 class OrganizationInvite(Base):
     __tablename__ = "organization_invite"

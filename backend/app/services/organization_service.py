@@ -26,13 +26,15 @@ async def create_organization(request,db,current_user):
     db.commit()
     return data
 
-async def organization_list(db,current_user,pagination):
+async def organization_list(db,current_user,pagination,filter):
     '''List of all organization user is linked to'''
     query = db.query(Organization).filter(
         or_(
         Organization.owner_id == current_user.id,
-        Organization.users.any(id=current_user.id)
+        Organization.users.any(id=current_user.id),
     ))
+    if filter.is_active:
+        query = query.filter(Organization.is_active == filter.is_active)
     
     total = query.count()
 
@@ -66,6 +68,16 @@ async def get_organization_by_id(db,id,user_id):
     )).first()
     return response
 
+async def get_organization_by_user_id(db,current_user):
+    '''Get Organization by id'''
+    response = db.query(Organization).filter(
+        or_(
+        Organization.owner_id == current_user.id,
+        Organization.users.any(id=current_user.id)
+    )).first()
+    return response
+
+
 async def get_organization_user_by_id(db, id, current_user,pagination):
     '''Get organization's user's '''
     query = db.query(Organization).options(selectinload(Organization.users)).filter(
@@ -73,11 +85,30 @@ async def get_organization_user_by_id(db, id, current_user,pagination):
         or_(
         Organization.owner_id == current_user.id,
         Organization.users.any(id=current_user.id)
-    )).first()
-    
-    return query.users
+    ))
+    total = query.count()
 
-async def update_organization(request,db,organization):
+    users = (
+        query
+        .order_by(Organization.users.id.desc())
+        .offset(pagination["offset"])
+        .limit(pagination["limit"])
+        .all()
+    )
+
+    total_pages = math.ceil(total / pagination["limit"])
+
+    return {
+        "items": users,
+        "meta": {
+            "page": pagination["page"],
+            "limit": pagination["limit"],
+            "total": total,
+            "total_pages": total_pages,
+        },
+    }
+    
+async def update_organizations(request,db,organization):
     '''Update organization '''
     updated_data= request.dict(exclude_unset = True)
 
@@ -117,3 +148,35 @@ async def link_user_organization(db,user_id, organization_id):
     db.commit()
     db.refresh(response)
     return response
+
+async def list_of_user_joined(db,organization_id,current_user_id, pagination):
+    '''List of users joined in organization'''
+    query = (
+    db.query(User_Organization)
+    .filter(
+        User_Organization.organization_id == organization_id,
+        User_Organization.user_id != current_user_id
+        )
+    )
+    
+    total = query.count()
+
+    user_joined = (
+        query
+        .order_by(User_Organization.id.desc())
+        .offset(pagination["offset"])
+        .limit(pagination["limit"])
+        .all()
+    )
+
+    total_pages = math.ceil(total / pagination["limit"])
+
+    return {
+        "items": user_joined,
+        "meta": {
+            "page": pagination["page"],
+            "limit": pagination["limit"],
+            "total": total,
+            "total_pages": total_pages,
+        },
+    }
