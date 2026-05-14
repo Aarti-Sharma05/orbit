@@ -32,3 +32,10 @@ def user_logout(token,db,user_id):
     db.delete(refresh_token)
     db.commit()
     return True
+
+async def change_password(password, db, user):
+    '''change password '''
+    user.password = password
+    db.commit()
+    db.refresh(user)
+    return user
